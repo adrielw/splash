@@ -126,6 +126,11 @@ PAGED_ATTENTION_SPLIT(attention_bf16_split_kv2_g8, 2, 8, 256, 0, bfloat, false)
 PAGED_ATTENTION_SPLIT(attention_bf16_split_kv2_g16, 2, 16, 256, 0, bfloat, false)
 PAGED_ATTENTION_SPLIT(attention_bf16_split_kv4_g8_d128, 4, 8, 128, 0, bfloat, false)
 PAGED_ATTENTION_SPLIT(attention_bf16_split_kv4_g8_d128_w512, 4, 8, 128, 512, bfloat, false)
+// Nanbeige's: 48 query heads over 8 KV heads of 128, ungated, whole heads
+// rotated, over the whole history alone (no window).
+PAGED_ATTENTION_SPLIT(attention_q8_split_kv8_g6_d128, 8, 6, 128, 0, int8_t, false)
+PAGED_ATTENTION_SPLIT(attention_q8q_split_kv8_g6_d128, 8, 6, 128, 0, int8_t, true)
+PAGED_ATTENTION_SPLIT(attention_bf16_split_kv8_g6_d128, 8, 6, 128, 0, bfloat, false)
 #undef PAGED_ATTENTION_SPLIT
 
 // Bindings: the partials and statistics, the projection's packed rows (a
@@ -186,6 +191,8 @@ PAGED_ATTENTION_REDUCE(attention_reduce_kv2_g16, 2, 16, 256, 0, true)
 // Flint's layers have no output gate.
 PAGED_ATTENTION_SINK_REDUCE(attention_reduce_kv4_g8_d128_sinks, 4, 8, 128, 0, false)
 PAGED_ATTENTION_SINK_REDUCE(attention_reduce_kv4_g8_d128_w512_sinks, 4, 8, 128, 512, false)
+// Nanbeige's layers have no output gate and no sinks.
+PAGED_ATTENTION_REDUCE(attention_reduce_kv8_g6_d128, 8, 6, 128, 0, false)
 #undef PAGED_ATTENTION_SINK_REDUCE
 #undef PAGED_ATTENTION_REDUCE
 #undef PAGED_ATTENTION_SINK_REDUCE_KERNEL

@@ -30,6 +30,7 @@ GENERATION_CONFIGS = {
         "thinkingmachines/Inkling-2-Mini",
         "mlx-community/Inkling-2-Mini-4bit",
     ),
+    "Nanbeige-3B": ("Nanbeige/Nanbeige4.3-3B",),
 }
 # A GGUF repository of each family, and a repository holding the
 # publisher's tokenizer.json: at its root, or in tokenizer-compat/ beside

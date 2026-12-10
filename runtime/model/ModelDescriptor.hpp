@@ -4,6 +4,7 @@
 #include "Flint.hpp"
 #include "Inkling2Loop.hpp"
 #include "Model.hpp"
+#include "Nanbeige.hpp"
 #include "Qwen3_6Moe.hpp"
 #include "Qwen3_8.hpp"
 #include "Qwen4Exp.hpp"
@@ -21,14 +22,15 @@
 
 namespace splash::model {
 
-using TargetLayout = std::variant<Qwen3_8Layout, Qwen3_6MoeLayout, Qwen4ExpLayout, FlintLayout, Inkling2LoopLayout>;
+using TargetLayout =
+    std::variant<Qwen3_8Layout, Qwen3_6MoeLayout, Qwen4ExpLayout, FlintLayout, Inkling2LoopLayout, NanbeigeLayout>;
 
 // The families Splash serves, values of the layout types TargetLayout holds,
 // one type for each architecture's code. A family of an architecture is one
 // more value here. Refusals name them in this order, and a config's model type
 // finds its family among those of its type in it (describeSourceModel).
 inline constexpr std::tuple kFamilies{Qwen3_8Layout{},  Qwen3_6MoeLayout{}, kQwen3_5_122BLayout, Qwen4ExpLayout{},
-                                      kQwen4_35BLayout, FlintLayout{},      Inkling2LoopLayout{}};
+                                      kQwen4_35BLayout, FlintLayout{},      Inkling2LoopLayout{}, NanbeigeLayout{}};
 static_assert(std::apply([](const auto &...family) { return ((family.attentionNormMean > 0.0F) && ...); },
                          kFamilies),
               "every family states its attentionNormMean, by which its safetensors checkpoints' norm storage is told");

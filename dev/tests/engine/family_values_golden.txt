@@ -118,3 +118,16 @@ namespace bf16 fp32 68b4bf5616adec3de9c42107866c2609
 state bf16 cell 1916928 lane 48431104 cached 4571136
 namespace int8 bf16 a5d94492d551c357d6aa62d113c9b0e3
 namespace bf16 bf16 68b4bf5616adec3de9c42107866c2609
+family Nanbeige-3B
+facts experts 0 recurrent-state 0 ple-table 0 sparse-kv 0 dense-ffn 1 context 524288..524288 activations auto
+kv layers 22 heads 8 dimension 128 index 0
+kv int8 page 1486848 index-page 0 alignment 64 extents 64..128
+kv int8 extent-pages 1:0 31:0 32:0 63:0 64:64 127:64 128:64 129:64 255:64 256:64 257:64 511:64 512:64 1000:64 4095:64 4096:64 10000:64 65535:64 65536:64 100000:64 262144:64 1000000:64
+kv bf16 page 2883584 index-page 0 alignment 1 extents 24..69
+kv bf16 extent-pages 1:0 31:31 32:32 63:63 64:32 127:42 128:32 129:43 255:51 256:32 257:32 511:51 512:32 1000:50 4095:45 4096:32 10000:50 65535:51 65536:32 100000:50 262144:32 1000000:50
+state fp32 cell 0 lane 45481984 cached 3538944
+namespace int8 fp32 017f6e4606cb878f9f5dcd4ed59f60d7
+namespace bf16 fp32 1a8c90742a4eea19ecf88aa45de0b321
+state bf16 cell 0 lane 45481984 cached 3538944
+namespace int8 bf16 017f6e4606cb878f9f5dcd4ed59f60d7
+namespace bf16 bf16 1a8c90742a4eea19ecf88aa45de0b321

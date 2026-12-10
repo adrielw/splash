@@ -795,7 +795,8 @@ private:
 // and the embedding.
 //
 // A layer's GDN or attention mixer. The queries' projection holds every
-// query head's queries and, gated (attentionGate), its gate.
+// query head's queries and, gated (attentionGate), its gate. A family whose
+// attention holds no q/k norms (Nanbeige's, attentionQkNorm) holds none.
 template <class Walk> void mixer(Walk &b, const QwenTargetDimensions &g, const std::string &prefix, bool full) {
   if (full) {
     const std::string attention = prefix + "self_attn.";
@@ -803,8 +804,10 @@ template <class Walk> void mixer(Walk &b, const QwenTargetDimensions &g, const s
     b.projection(attention + "q_proj", (g.attentionGate ? 2ull : 1ull) * g.attentionWidth, g.hiddenSize);
     b.projection(attention + "k_proj", kvRows, g.hiddenSize);
     b.projection(attention + "v_proj", kvRows, g.hiddenSize);
-    b.norm(attention + "q_norm", g.attentionHeadDimension);
-    b.norm(attention + "k_norm", g.attentionHeadDimension);
+    if (g.attentionQkNorm) {
+      b.norm(attention + "q_norm", g.attentionHeadDimension);
+      b.norm(attention + "k_norm", g.attentionHeadDimension);
+    }
     b.projection(attention + "o_proj", g.hiddenSize, g.attentionWidth);
   } else {
     const std::string gdn = prefix + "linear_attn.";
@@ -953,6 +956,10 @@ PleTableModules pleTableModules(const SafetensorsCheckpoint &checkpoint, uint32_
 }
 
 NormStorage normStorage(const SafetensorsCheckpoint &checkpoint, const QwenTargetDimensions &geometry) {
+  // A family whose attention holds no q/k norms (Nanbeige's, whose release
+  // holds none quantized) has no q or k norm to measure by; its norms are the
+  // multipliers plain RMS norms store, as its GGUFs keep them.
+  if (!geometry.attentionQkNorm) return NormStorage::Multipliers;
   const ModuleNames names = moduleNames(checkpoint);
   double sum = 0.0;
   uint64_t count = 0;

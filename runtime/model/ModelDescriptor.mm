@@ -487,6 +487,28 @@ void validateTextConfig(NSDictionary *text, const FlintLayout &target, TargetSou
     if (text[@(key)]) requireBooleans(text, "text config", {{key, false}});
 }
 
+// Nanbeige's text configuration, its config.json at the top level
+// (flatConfig): the sizes every family's holds (sizeDifference), then, where
+// a config states them (its release's does; the one the installer derives
+// from its GGUF states none of these), its dense FFN width, its RMS epsilon
+// (1e-5, which its kernels compute SPLASH_RMS_EPSILON's, below a bf16's
+// rounding), its RoPE base, its loop (num_loops, which its first cut runs
+// single-pass, NanbeigeLayout::kNumLoops), and its bias-free attention, untied
+// head, silu activation and loop's final norm.
+void validateTextConfig(NSDictionary *text, const NanbeigeLayout &target, TargetSource source) {
+  const std::string_view name = sourceName(source);
+  if (const auto difference = sizeDifference(text, target, source)) throw unsupportedModel(difference->difference);
+  for (const ExpectedNumber &stated : {ExpectedNumber{"intermediate_size", target.intermediateSize},
+                                       ExpectedNumber{"rms_norm_eps", target.rmsEpsilon},
+                                       ExpectedNumber{"rope_theta", target.rotaryTheta},
+                                       ExpectedNumber{"num_loops", NanbeigeLayout::kNumLoops}})
+    if (text[@(stated.key)]) requireNumbers(text, name, "text config", {stated});
+  for (const char *key : {"attention_bias", "tie_word_embeddings", "skip_loop_final_norm"})
+    if (text[@(key)]) requireBooleans(text, "text config", {{key, false}});
+  if (text[@"hidden_act"])
+    requireEqual(requireString(text, @ "hidden_act", "text config hidden_act"), "silu", name, "text config hidden_act");
+}
+
 // Inkling-2-Mini's text configuration, in its config.json's text_config (its
 // release's or an MLX conversion's, or the one the installer derives from its
 // GGUF, whose metadata its plan checks, ggufTargetPlan): the sizes

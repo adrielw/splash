@@ -1,6 +1,7 @@
 #include "model/QwenTarget.hpp"
 
 #include "model/Flint.hpp"
+#include "model/Nanbeige.hpp"
 #include "model/Qwen3_6Moe.hpp"
 #include "model/Qwen3_8.hpp"
 #include "model/WeightStore.hpp"
@@ -498,9 +499,11 @@ template <class Buffers> metal::MetalBuffer mixerOutput(const Buffers &b, const 
 }
 
 // The Qwen3.5 architecture: Qwen3.8-27B (model/Qwen3_8.hpp, a dense FFN),
-// Qwen3.6-35B-A3B (model/Qwen3_6Moe.hpp, a sparse MoE) and Flint
+// Qwen3.6-35B-A3B (model/Qwen3_6Moe.hpp, a sparse MoE), Flint
 // (model/Flint.hpp: every layer attends, with its sinks, and its FFN is dense
-// on the leading layers and a MoE block on the others). Layer l reads its
+// on the leading layers and a MoE block on the others) and Nanbeige
+// (model/Nanbeige.hpp: every layer attends, ungated and without sinks or
+// q/k norms, and its FFN is dense on every layer). Layer l reads its
 // input rows from buffers.hidden[l & 1]; its mixer and its FFN each read the
 // RMS norm of the rows before them and add their output to them, into the
 // other buffer. The layers the draft reads copy their output rows into the
@@ -604,6 +607,8 @@ template std::unique_ptr<QwenTarget> makeQwenTarget(const Qwen3_8Weights &, cons
 template std::unique_ptr<QwenTarget> makeQwenTarget(const Qwen3_6MoeWeights &, const QwenTargetGeometry &,
                                                     metal::MetalBackend &, const ops::ExecutionPlans &, uint32_t);
 template std::unique_ptr<QwenTarget> makeQwenTarget(const FlintWeights &, const QwenTargetGeometry &,
+                                                    metal::MetalBackend &, const ops::ExecutionPlans &, uint32_t);
+template std::unique_ptr<QwenTarget> makeQwenTarget(const NanbeigeWeights &, const QwenTargetGeometry &,
                                                     metal::MetalBackend &, const ops::ExecutionPlans &, uint32_t);
 
 } // namespace splash::model

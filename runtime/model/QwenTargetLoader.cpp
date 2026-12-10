@@ -23,8 +23,14 @@ QwenAttentionWeights readQwenAttention(WeightFile &file, const BlockTargetFormat
   QwenAttentionWeights attention;
   attention.inputProjection =
       format.fused(file, target.packedFullWidth, target.hiddenSize, {"attn-q", "attn-k", "attn-v"});
-  attention.queryNorm = format.norm(file, target.attentionHeadDimension, "query-norm");
-  attention.keyNorm = format.norm(file, target.attentionHeadDimension, "key-norm");
+  // A family whose attention holds no q/k norms (Nanbeige's, whose GGUFs hold
+  // none) leaves them out; its loader fills them with the identity's
+  // multipliers (Nanbeige.cpp identityQkNorms), which its kernels bind but
+  // read none.
+  if (target.attentionQkNorm) {
+    attention.queryNorm = format.norm(file, target.attentionHeadDimension, "query-norm");
+    attention.keyNorm = format.norm(file, target.attentionHeadDimension, "key-norm");
+  }
   attention.outputProjection = format.projection(file, target.hiddenSize, target.attentionWidth, "attention-output");
   return attention;
 }

@@ -867,6 +867,11 @@ ARCHITECTURES = {
         text_config=flint_text_config,
         flat=True,
     ),
+    # Nanbeige's flat config holds its text model's keys at its top level, as
+    # Flint's do; every layer attends and every FFN is dense, and its header
+    # states the loop (num_loops) its config holds, which the engine's first
+    # cut runs single-pass (runtime/model/Nanbeige.hpp).
+    "nanbeige": Architecture("nanbeige", moe=False, flat=True),
     "inkling2_loop": Architecture(
         "inkling2_loop_text", moe=True, text_config=inkling2_text_config
     ),

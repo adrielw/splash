@@ -71,6 +71,14 @@ struct QwenTargetDimensions {
   // Whether each attention layer holds a learned sink per query head, which
   // its reduce adds (Flint's).
   bool attentionSinks = false;
+  // Whether its attention's queries and keys carry learned RMS norms (every
+  // family's but Nanbeige's, whose GGUFs hold no attn_q_norm or
+  // attn_k_norm): without them the loaders leave the norms out
+  // (QwenTargetLoader.cpp readQwenAttention) and the family's loader fills
+  // them with the identity's multipliers (Nanbeige.cpp), whose kernels bind
+  // them but read none (GgufImage.cpp mixerImage, kernels/shared/
+  // attention_qkv.metal's plain variant).
+  bool attentionQkNorm = true;
   // Whether the norm kernels of its geometry are compiled for F32 norms alone
   // (ops::CompiledAttention, ops::CompiledGdn: Flint's and the Qwen4
   // families'), so that its images widen norms a checkpoint stores
@@ -82,6 +90,13 @@ struct QwenTargetDimensions {
   // (safetensors::normStorage, where each family's measurement is stated).
   // Every family states it (model::kFamilies).
   float attentionNormMean = 0.0F;
+  // The epsilon of its RMS norms, as its checkpoints state them
+  // (rms_norm_eps): SPLASH_RMS_EPSILON's for every family but Nanbeige's,
+  // whose config trains 1e-5. Its kernels compute SPLASH_RMS_EPSILON's
+  // (metal/abi/ExecutionGeometry.h), a departure below a bf16's rounding at
+  // every row whose mean square is above it; its GGUF metadata's epsilon is
+  // held to this (GgufImage.cpp requireMetadata).
+  double rmsEpsilon = SPLASH_RMS_EPSILON;
   // The rotated dimension pairs of each attention head and their RoPE base.
   uint32_t rotaryPairs = 0;
   float rotaryTheta = 0.0F;

@@ -30,10 +30,11 @@ FLASH_NEXT = families.named("Qwen3.8-Flash-Next")
 QWEN4 = families.named("Qwen4-35B-A3B")
 FLINT = families.named("Flint")
 INKLING = families.named("Inkling-2-Mini")
+NANBEIGE = families.named("Nanbeige-3B")
 # The families whose config.json fixture is the one the installer derives
 # from their GGUF, or the release's where it holds the keys of that one
 # (Inkling 2's); an MLX config.json of one is mlx-config.json.
-GGUF_CONFIGS = (FLASH_NEXT, QWEN4, FLINT, INKLING)
+GGUF_CONFIGS = (FLASH_NEXT, QWEN4, FLINT, INKLING, NANBEIGE)
 MODEL = "mlx-community/Qwen3.8-27B-4bit"
 # An MLX config.json (of a GGUF_CONFIGS family, the one the installer derives
 # from its GGUF, beside its MLX mlx-config.json), a DFlash2 draft config and,

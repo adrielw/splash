@@ -60,6 +60,10 @@ TargetWeights readTarget(metal::MetalBackend &backend, const FlintLayout &layout
   return loadFlintWeights(backend, layout, files);
 }
 
+TargetWeights readTarget(metal::MetalBackend &backend, const NanbeigeLayout &layout, const QwenTargetFiles &files) {
+  return loadNanbeigeWeights(backend, layout, files);
+}
+
 TargetWeights readTarget(metal::MetalBackend &backend, const Inkling2LoopLayout &layout,
                          const QwenTargetFiles &files) {
   return loadInkling2LoopWeights(backend, layout, files);
@@ -85,6 +89,8 @@ SparseRowStoreOptions streamedTableRows(const Qwen3_8Layout &) { return {}; }
 SparseRowStoreOptions streamedTableRows(const Qwen3_6MoeLayout &) { return {}; }
 
 SparseRowStoreOptions streamedTableRows(const FlintLayout &) { return {}; }
+
+SparseRowStoreOptions streamedTableRows(const NanbeigeLayout &) { return {}; }
 
 StreamedParts StreamedParts::loaded(const LoadedModel &model, bool kv) noexcept {
   const SparseRowStore *table = model.streamedTable();

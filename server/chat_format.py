@@ -339,6 +339,26 @@ QWEN = ChatFormat(
     turn_openings=("<|im_start|>user", "<|im_start|>assistant", "<|im_start|>tool"),
     image_pad="<|image_pad|>",
 )
+# Nanbeige's (runtime/model/Nanbeige.hpp), as its template lays a turn out:
+# the tokens Qwen's do -- <|im_start|>, the turn end <|im_end|> and
+# <|endoftext|> as stop tokens, <think>/</think> around its reasoning, and
+# <tool_call> XML calls in QWEN_XML's layout -- at its own vocabulary's ids
+# (166104 closes its reasoning, 166105 opens a call). Its generation prompt
+# opens the think block when the request thinks, by the template's
+# enable_thinking, as Qwen's do; a tool result renders in a user turn, as
+# Qwen3.x's does, so its openings are the user's and the assistant's.
+NANBEIGE = ChatFormat(
+    stop_tokens=("<|endoftext|>", "<|im_end|>"),
+    think_end_id=166104,
+    think_start_ids=(),
+    call_open_id=166105,
+    call_syntax=QWEN_XML,
+    reasoning_switch=True,
+    calls_end_reasoning=True,
+    message_boundary="<|im_end|>",
+    turn_openings=("<|im_start|>user", "<|im_start|>assistant"),
+    image_pad=None,
+)
 # Flint's: <|end_of_text|> and the role tokens <|user|>, <|observation|> and
 # <|developer|> as stop tokens, and a generation prompt, <|assistant|> alone,
 # that leaves reasoning to the model. Every chat prompt ends with the

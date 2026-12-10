@@ -18,13 +18,15 @@
 // RotaryPairs pairs, the half split of the first 2 x RotaryPairs dimensions:
 // Qwen3.5's first 64, or with HeadDim / 2 pairs the whole head (NeoX's).
 // With no pairs (NoPE) the head is kept as normalized, and no table is read.
+// With no norms (Norm false, Nanbeige's) the head's rows are kept as they
+// are, and the norm buffers are bound but unread.
 // A query head is staged at the sequence's staging rows for the attention; a
 // K head's key and its V head's value go to the row's page slot through the
 // sequence's page table (`page_table`, its binding, SPLASH_LANE_BINDING), as
-// the layer's pages store them (splash_store_kv_slot), before any tile of
-// the attention reads them.
+// the layer's pages store them (splash_store_kv_slot), before any tile of the
+// attention reads them.
 template <uint QHeads, uint KHeads, uint HeadDim, uint RotaryPairs, bool Gated, class W, typename CacheElement,
-          bool ValuesTokenMajor>
+          bool ValuesTokenMajor, bool Norm = true>
 inline void full_qkv_storage_phase(
     device const bfloat *qkv, device const W *q_norm,
     device const W *k_norm, device const float *rope_cos,
@@ -54,19 +56,25 @@ inline void full_qkv_storage_phase(
   device const bfloat *source =
       query ? qkv + packed * PackedStride + head_index * QStride
             : qkv + packed * PackedStride + QWidth + head_index * HeadDim;
-  device const W *weight = query ? q_norm : k_norm;
 
   float element = float(source[thread_index]);
   const bfloat value = query ? bfloat(0.0f) : source[KWidth + thread_index];
-  const float inverse = rms_inverse_of_sums<HeadDim / 32>(element * element, HeadDim,
-                                                          reductions, thread_index, lane,
-                                                          simd_group);
-  normalized[thread_index] =
-      bfloat(element * inverse * float(weight[thread_index]));
-  threadgroup_barrier(mem_flags::mem_threadgroup);
-  // The thread's dimension of the head: a rotated pair's first or second
-  // half, or the rest as normalized.
-  bfloat result = normalized[thread_index];
+  bfloat result;
+  if constexpr (Norm) {
+    device const W *weight = query ? q_norm : k_norm;
+    const float inverse = rms_inverse_of_sums<HeadDim / 32>(element * element, HeadDim,
+                                                            reductions, thread_index, lane,
+                                                            simd_group);
+    normalized[thread_index] =
+        bfloat(element * inverse * float(weight[thread_index]));
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    // The thread's dimension of the head: a rotated pair's first or second
+    // half, or the rest as normalized.
+    result = normalized[thread_index];
+  } else {
+    // The head's rows as they are (Nanbeige's attention holds no q/k norms).
+    result = bfloat(element);
+  }
   if constexpr (RotaryPairs != 0) {
     if (thread_index < 2 * RotaryPairs) {
       const uint pair = thread_index % RotaryPairs;

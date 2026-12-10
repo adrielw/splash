@@ -26,7 +26,7 @@ if __name__ == "__main__" and not __package__:
     __package__ = "install"
 
 from server import serve_options
-from server.chat_format import FLINT, INKLING2, QWEN, ChatFormat
+from server.chat_format import FLINT, INKLING2, NANBEIGE, QWEN, ChatFormat
 from server.images import INKLING_IMAGES, QWEN_IMAGES, ImageFormat
 
 from . import models
@@ -54,6 +54,10 @@ FLINT_SAMPLING = SamplingDefaults(temperature=1.0, top_p=0.95, top_k=20)
 # What Inkling 2's GGUF release states (general.sampling.temp, top_p, top_k):
 # temperature 1.0 over every token.
 INKLING2_SAMPLING = SamplingDefaults(temperature=1.0, top_p=1.0, top_k=0)
+# What Nanbeige's GGUF release states (general.sampling.temp, top_p, top_k)
+# and its generation_config.json: temperature 0.6 over top_p 0.95, top_k 20,
+# as Qwen3.5-122B-A10B's are.
+NANBEIGE_SAMPLING = SamplingDefaults(temperature=0.6, top_p=0.95, top_k=20)
 
 
 @dataclass(frozen=True)
@@ -144,6 +148,13 @@ FAMILIES = (
         image_format=INKLING_IMAGES,
         projectors=("BF16", "F32", "F16", "Q8_0"),
         text_fallback=True,
+    ),
+    # It has no vision tower. Its config states a loop (num_loops 2) that the
+    # engine's first cut runs single-pass (runtime/model/Nanbeige.hpp), and its
+    # DFlash2 draft reads the looped target's applications
+    # (num_target_layers 44), which that cut does not serve yet.
+    ModelFamily(
+        "Nanbeige-3B", "Nanbeige/Nanbeige4.3-3B-Dflash2", NANBEIGE, NANBEIGE_SAMPLING, vision=False
     ),
 )
 

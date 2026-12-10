@@ -47,9 +47,12 @@ uint32_t tileParts(uint32_t queryHeads, kv::Layout layout) {
 // Its q/k norm kernels take the norm types its families store (normKernel):
 // F32 and bf16, or F32 alone for the geometries of families whose norms load
 // as F32 from GGUFs and MLX images alike (Qwen3.8-Flash-Next's, Flint's:
-// model/SafetensorsImage.hpp float32Norms). Its kernels are compiled for the
-// page formats `formats` holds: INT8 and BF16 for every geometry, and NVFP4
-// for Qwen4-35B-A3B's alone, the family trained with it.
+// model/SafetensorsImage.hpp float32Norms). Nanbeige's attention holds no
+// q/k norms at all (attentionQkNorm false): its identity norms load F32, and
+// its qkv kernel -- attention_qkv.metal's plain variant -- binds them and
+// reads none. Its kernels are compiled for the page formats `formats` holds:
+// INT8 and BF16 for every geometry, and NVFP4 for Qwen4-35B-A3B's alone, the
+// family trained with it.
 struct CompiledAttention final {
   uint32_t queryHeads;
   uint32_t kvHeads;
@@ -72,6 +75,11 @@ constexpr std::array kCompiledAttention{
     CompiledAttention{16, 2, 256, kv::Reads::SelectedBlocks, true, false, 32, false, 0, "_kv2_g8_vt", "_kv2_vt",
                       kv::kElementFormats | kv::formatBit(kv::Format::Nvfp4)},
     CompiledAttention{32, 4, 128, kv::Reads::EveryPage, false, true, 64, true, 512, "_kv4_g8_d128", "_kv4_d128"},
+    // Nanbeige's: 48 query heads over 8 KV heads of 128, ungated and without
+    // sinks, whole heads rotated (64 pairs), and no q/k norms -- its qkv
+    // kernel (attention_qkv.metal's plain variant, _kv8_g6_d128_f32) binds
+    // its identity norms and reads none.
+    CompiledAttention{48, 8, 128, kv::Reads::EveryPage, false, false, 64, false, 0, "_kv8_g6_d128", "_kv8_d128"},
 };
 
 // Whether a compiled geometry's pages are a layout's: its KV heads, head

@@ -69,6 +69,21 @@ UNUSABLE = {
         "--strict-thinking",
         "--loop-adapter",
     },
+    # It has no vision tower, no recurrent state, no MoE, no PLE table and no
+    # sparse KV, and no looped adapter; its reasoning switch reaches the model
+    # through its generation prompt, as Qwen's do, and its every layer's FFN
+    # is dense, which the Neural Engine split takes.
+    "Nanbeige-3B": {
+        "--language-only",
+        "--max-image-pixels",
+        "--state-format",
+        "--cached-states",
+        "--ple-memory",
+        "--ple-file-cache",
+        "--expert-memory",
+        "--sparse-kv-memory",
+        "--loop-adapter",
+    },
 }
 # The context each family's models serve: their native window, and the most
 # past it, with YaRN, which stretches only the Qwen families'. Inkling 2's own
@@ -78,6 +93,7 @@ CONTEXT = {
     "Flint": (262144, 262144),
     "Inkling-2-Mini": (1010000, 1010000),
     "Qwen4-35B-A3B": (1048576, 1048576),
+    "Nanbeige-3B": (524288, 524288),
 }
 
 

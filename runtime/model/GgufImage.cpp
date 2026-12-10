@@ -3,6 +3,7 @@
 #include "metal/abi/ExecutionGeometry.h"
 #include "metal/abi/QuantFormat.h"
 #include "model/GgufImageLayout.hpp"
+#include "model/Nanbeige.hpp"
 #include "model/StateLayout.hpp"
 #include "model/WeightLayout.hpp"
 
@@ -644,15 +645,19 @@ std::string prefix(uint32_t layer) { return "blk." + std::to_string(layer) + "."
 
 // A layer's GDN or attention mixer, which every family's layers hold. The
 // queries' projection holds every query head's queries and, gated
-// (attentionGate), its gate.
+// (attentionGate), its gate. A family whose attention holds no q/k norms
+// (Nanbeige's, attentionQkNorm) holds none: its loader fills them with the
+// identity's multipliers (Nanbeige.cpp), whose kernels bind but read none.
 void mixerImage(Builder &b, const QwenTargetDimensions &g, const std::string &p, bool full) {
   if (full) {
     b.quantized(p + "attn_q.weight", (g.attentionGate ? 2ull : 1ull) * g.attentionWidth, g.hiddenSize);
     const uint64_t kvRows = uint64_t{g.attentionKvHeads} * g.attentionHeadDimension;
     b.quantized(p + "attn_k.weight", kvRows, g.hiddenSize);
     b.quantized(p + "attn_v.weight", kvRows, g.hiddenSize);
-    b.floatNorm(p + "attn_q_norm.weight", g.attentionHeadDimension);
-    b.floatNorm(p + "attn_k_norm.weight", g.attentionHeadDimension);
+    if (g.attentionQkNorm) {
+      b.floatNorm(p + "attn_q_norm.weight", g.attentionHeadDimension);
+      b.floatNorm(p + "attn_k_norm.weight", g.attentionHeadDimension);
+    }
     b.quantized(p + "attn_output.weight", g.hiddenSize, g.attentionWidth);
   } else {
     const uint32_t valueRows = g.gdnValueHeads * g.gdnHeadDimension;
@@ -857,13 +862,44 @@ struct FlintGguf final {
                      std::vector<Image> &) {}
 };
 
+// Nanbeige's GGUFs (nanbeige): every layer attends, with no q/k norms
+// (attentionQkNorm false, which mixerImage leaves out); a norm before each
+// layer's mixer (attn_norm) and FFN (ffn_norm) and before the logits; and
+// every layer's FFN dense SwiGLU. Its scalars state the loop its config
+// holds -- num_loops 2 over skip_loop_final_norm false, which this family's
+// first cut runs single-pass (Nanbeige.hpp) -- and its rotary base and RMS
+// epsilon, which requireMetadata's shared checks hold.
+struct NanbeigeGguf final {
+  static constexpr std::string_view architecture = "nanbeige";
+
+  template <class Expect, class ExpectFloat, class ExpectArray>
+  static void metadata(const Expect &expect, const ExpectFloat &, const ExpectArray &,
+                       const QwenTargetDimensions &) {
+    expect("num_loops", NanbeigeLayout::kNumLoops);
+    expect("skip_loop_final_norm", 0);
+  }
+
+  static void layer(Builder &b, const QwenTargetDimensions &g, uint32_t index) {
+    const std::string p = prefix(index);
+    b.floatNorm(p + "attn_norm.weight", g.hiddenSize);
+    mixerImage(b, g, p, true);
+    b.floatNorm(p + "ffn_norm.weight", g.hiddenSize);
+    ffnImage(b, g, p, index);
+  }
+  static void head(Builder &b, const QwenTargetDimensions &g) { b.floatNorm("output_norm.weight", g.hiddenSize); }
+  static void tables(const GgufFile &, const QwenTargetDimensions &, PlanOptions, Problems &,
+                     std::vector<Image> &) {}
+};
+
 // Calls `use` with what the GGUFs of `architecture` hold: the Qwen4
-// architecture's (Qwen4ExpGguf), Flint's (FlintGguf) or the Qwen3.5 hybrid's
-// (HybridGguf). Another architecture is refused, so a layout without a family
-// here fails by name rather than planning as the hybrid.
+// architecture's (Qwen4ExpGguf), Flint's (FlintGguf), Nanbeige's
+// (NanbeigeGguf) or the Qwen3.5 hybrid's (HybridGguf). Another architecture
+// is refused, so a layout without a family here fails by name rather than
+// planning as the hybrid.
 template <class Use> decltype(auto) withFamily(std::string_view architecture, Use &&use) {
   if (architecture == Qwen4ExpGguf::architecture) return use(Qwen4ExpGguf{});
   if (architecture == FlintGguf::architecture) return use(FlintGguf{});
+  if (architecture == NanbeigeGguf::architecture) return use(NanbeigeGguf{});
   if (std::ranges::find(HybridGguf::architectures, architecture) == HybridGguf::architectures.end())
     throw GgufError("no GGUF family plans architecture " + std::string(architecture));
   return use(HybridGguf{});
@@ -1228,7 +1264,11 @@ void requireMetadata(const GgufFile &file, std::string_view architecture, const 
       metadata.unsignedValue(arch + ".rope.dimension_count"))
     expect("rope.dimension_count", 2ull * geometry.rotaryPairs);
   expectFloat("rope.freq_base", geometry.rotaryTheta);
-  expectFloat("attention.layer_norm_rms_epsilon", SPLASH_RMS_EPSILON);
+  // The epsilon its checkpoints state (rms_norm_eps): SPLASH_RMS_EPSILON's
+  // for every family but Nanbeige's, whose config trains 1e-5
+  // (QwenTargetDimensions::rmsEpsilon), which its kernels compute
+  // SPLASH_RMS_EPSILON's.
+  expectFloat("attention.layer_norm_rms_epsilon", geometry.rmsEpsilon);
   if (const auto scaling = metadata.stringValue(arch + ".rope.scaling.type"); scaling && *scaling != "none")
     check.mismatch("rope.scaling.type " + *scaling + " (expected none)");
   if (geometry.gdnLayerCount()) {
