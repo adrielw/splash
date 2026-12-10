@@ -59,7 +59,6 @@ inline void full_qkv_storage_phase(
 
   float element = float(source[thread_index]);
   const bfloat value = query ? bfloat(0.0f) : source[KWidth + thread_index];
-  bfloat result;
   if constexpr (Norm) {
     device const W *weight = query ? q_norm : k_norm;
     const float inverse = rms_inverse_of_sums<HeadDim / 32>(element * element, HeadDim,
@@ -67,14 +66,16 @@ inline void full_qkv_storage_phase(
                                                             simd_group);
     normalized[thread_index] =
         bfloat(element * inverse * float(weight[thread_index]));
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    // The thread's dimension of the head: a rotated pair's first or second
-    // half, or the rest as normalized.
-    result = normalized[thread_index];
   } else {
-    // The head's rows as they are (Nanbeige's attention holds no q/k norms).
-    result = bfloat(element);
+    // The head's rows as they are (Nanbeige's attention holds no q/k
+    // norms), staged where the rotation reads them as it reads a normed
+    // head's.
+    normalized[thread_index] = bfloat(element);
   }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  // The thread's dimension of the head: a rotated pair's first or second
+  // half, or the rest as normalized.
+  bfloat result = normalized[thread_index];
   if constexpr (RotaryPairs != 0) {
     if (thread_index < 2 * RotaryPairs) {
       const uint pair = thread_index % RotaryPairs;

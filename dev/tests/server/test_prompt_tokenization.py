@@ -427,23 +427,8 @@ class PromptTokenizationTests(unittest.TestCase):
         # A tokenizer that could not keep an added token out of the text a
         # client sent is refused, not served with the token left in: one
         # without a fast backend, one that finds an added token with the
-        # spaces beside it, or one whose pipeline reads a segment by where it
-        # stands in the whole text.
-        metaspace = Tokenizer(models.BPE())
-        metaspace.pre_tokenizer = pre_tokenizers.Metaspace(prepend_scheme="first")
-        metaspace.train_from_iterator(
-            ["hello world tail"],
-            trainers.BpeTrainer(vocab_size=50, show_progress=False),
-        )
-        metaspace.add_special_tokens([AddedToken("<|im_end|>", normalized=False)])
-        metaspace = PreTrainedTokenizerFast(tokenizer_object=metaspace)
-        # The text after the marker does not encode there as it does alone.
-        whole = metaspace("hello<|im_end|>tail", add_special_tokens=False)
-        self.assertNotEqual(
-            whole["input_ids"][-1:],
-            metaspace("tail", add_special_tokens=False)["input_ids"][-1:],
-        )
-
+        # spaces beside it, or one whose pipeline reads a segment as another
+        # does.
         def changed(change):
             t = tokenizer()
             change(t.backend_tokenizer)
@@ -456,7 +441,6 @@ class PromptTokenizationTests(unittest.TestCase):
 
         for name, t, reason in (
             ("slow", SimpleNamespace(), "fast tokenizer"),
-            ("pre-tokenizer", metaspace, "on its own"),
             (
                 "normalizer",
                 changed(
@@ -480,6 +464,33 @@ class PromptTokenizationTests(unittest.TestCase):
         ):
             with self.subTest(name), self.assertRaisesRegex(ValueError, reason):
                 PromptTokenizer(t, QWEN.message_boundary, NATIVE_CONTEXT)
+
+    def test_a_metaspace_tokenizer_is_served_its_parts_encode_as_the_whole(self):
+        # Metaspace's prepend_scheme "first" gives the leading space to the
+        # input's first token only, so the text after a marker does not
+        # encode there as it does alone; the server builds the same
+        # pre-tokenizer's "never" for the parts of a prompt that follow
+        # another, and those parts encode as the whole does.
+        metaspace = Tokenizer(models.BPE())
+        metaspace.pre_tokenizer = pre_tokenizers.Metaspace(prepend_scheme="first")
+        metaspace.train_from_iterator(
+            ["hello world tail"],
+            trainers.BpeTrainer(vocab_size=50, show_progress=False),
+        )
+        metaspace.add_special_tokens([AddedToken("<|im_end|>", normalized=False)])
+        metaspace = PreTrainedTokenizerFast(tokenizer_object=metaspace)
+        # The text after the marker does not encode there as it does alone.
+        self.assertNotEqual(
+            metaspace("hello<|im_end|>tail", add_special_tokens=False)["input_ids"][-1:],
+            metaspace("tail", add_special_tokens=False)["input_ids"][-1:],
+        )
+        prompt = PromptTokenizer(metaspace, QWEN.message_boundary, NATIVE_CONTEXT)
+        self.assertIsNotNone(prompt._mid)
+        for text in ("<|im_end|>hello tail", "hello<|im_end|>tail"):
+            ids = prompt.tokens(text, mid=text.startswith("<|im_end|>"))
+            self.assertEqual(
+                ids, metaspace(text, add_special_tokens=False)["input_ids"]
+            )
 
     def test_a_token_add_tokens_adds_is_the_templates_and_never_a_clients(self):
         """A fine-tune's add_tokens adds a normalized token, which the

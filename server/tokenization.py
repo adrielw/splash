@@ -10,6 +10,7 @@ import threading
 from array import array
 
 from tokenizers import Tokenizer
+from tokenizers.pre_tokenizers import Metaspace
 
 from .lru import LRUCache
 
@@ -82,16 +83,23 @@ def _encodes_segments_alone(backend):
     """Whether the text between two literal added tokens encodes as it does
     alone: byte-level BPE after regex splits, Qwen's one or Flint's three,
     each of which reads a segment on its own, and no normalizer or NFC.
-    Another pipeline may not: for example, Metaspace's prepend_scheme="first"
-    depends on whether a segment starts the complete input, not just a
-    split. A post-processor has no part in it: prompts encode without the
-    tokenizer's own special tokens, and it adds no other."""
+    Metaspace reads a segment on its own too, except that
+    prepend_scheme "first" gives the leading space to the input's first
+    token only: PromptTokenizer encodes the parts of a prompt that follow
+    another with the same pre-tokenizer's "never" (its own _mid). Another
+    pipeline may not. A post-processor has no part in it: prompts encode
+    without the tokenizer's own special tokens, and it adds no other."""
     if type(backend.model).__name__ != "BPE" or backend.model.dropout:
         return False
     if backend.pre_tokenizer is None:
         return False
     pre = json.loads(backend.pre_tokenizer.__getstate__())
     parts = pre["pretokenizers"] if pre.get("type") == "Sequence" else [pre]
+    if [part.get("type") for part in parts] == ["Metaspace"]:
+        return (
+            backend.normalizer is None
+            or json.loads(backend.normalizer.__getstate__()).get("type") == "NFC"
+        )
     if [part.get("type") for part in parts] != ["Split"] * (len(parts) - 1) + [
         "ByteLevel"
     ] or parts[-1].get("add_prefix_space"):
@@ -200,6 +208,12 @@ class PromptTokenizer:
             (first, re.compile(f"{re.escape(first)}(?={_rest_pattern(rest)})"))
             for first, rest in rests.items()
         ]
+        # The pre-tokenizer for the parts of a prompt that follow another:
+        # Metaspace's prepend_scheme "first" gives the replacement to the
+        # input's first token only, so those parts encode with the same
+        # pre-tokenizer's "never" (tokens). None where the pre-tokenizer is
+        # position-free or another's.
+        self._mid = None
         if self.added:
             # Each whole one, the longest first as the tokenizer finds them.
             self._tokens = re.compile(
@@ -214,6 +228,21 @@ class PromptTokenizer:
             if backend.normalizer is not None:
                 self._plain.normalizer = backend.normalizer
             self._plain.pre_tokenizer = backend.pre_tokenizer
+            state = json.loads(backend.pre_tokenizer.__getstate__())
+            parts = state["pretokenizers"] if state.get("type") == "Sequence" else [state]
+            if (
+                len(parts) == 1
+                and parts[0].get("type") == "Metaspace"
+                and parts[0].get("prepend_scheme") == "first"
+            ):
+                self._mid = Tokenizer(backend.model)
+                if backend.normalizer is not None:
+                    self._mid.normalizer = backend.normalizer
+                self._mid.pre_tokenizer = Metaspace(
+                    replacement=parts[0].get("replacement", "▁"),
+                    prepend_scheme="never",
+                    split=parts[0].get("split", True),
+                )
         self.entries = LRUCache(
             self.BUDGET_PROMPTS * max_context * self.BYTES_PER_TOKEN, self.CAPACITY
         )
@@ -254,23 +283,40 @@ class PromptTokenizer:
             return [self.quote(item) for item in value]
         return value
 
-    def tokens(self, text):
+    def tokens(self, text, mid=False):
         """The tokens of `text`, a rendered prompt or a part of one that
         encodes on its own. Without a mark it encodes as the tokenizer
         encodes it, where that finds its added tokens as their literal text
         alone (literal). Otherwise each added token it still spells whole is
         the template's, and the text between two of them, its marks taken
         out, encodes as ordinary text: what the tokenizer does with a text
-        it splits at those tokens alone."""
+        it splits at those tokens alone. `mid`, a part that follows another
+        in the prompt, where Metaspace's prepend_scheme "first" gives the
+        leading space to the input's first token only (self._mid)."""
         text = tokenizable(text)
-        if QUOTE not in text and self.literal:
+        if QUOTE not in text and self.literal and not (mid and self._mid is not None):
             return self.tokenizer(text, add_special_tokens=False)["input_ids"]
         parts = self._tokens.split(text)
-        plain = self._plain.encode_batch(
-            [unquoted(part) for part in parts[::2]], add_special_tokens=False
-        )
-        tokens = list(plain[0].ids)
-        for token, following in zip(parts[1::2], plain[1:]):
+        plain = [unquoted(part) for part in parts[::2]]
+        if self._mid is None:
+            encoded = self._plain.encode_batch(plain, add_special_tokens=False)
+        else:
+            # The plain part that begins the text begins the input and
+            # encodes with the tokenizer's own pre-tokenizer; the ones that
+            # follow it, and every part of `mid`, encode without the leading
+            # space (self._mid).
+            head = 1 if plain and plain[0] and not mid else 0
+            encoded = []
+            if head:
+                encoded.extend(
+                    self._plain.encode_batch(plain[:head], add_special_tokens=False)
+                )
+            if head < len(plain):
+                encoded.extend(
+                    self._mid.encode_batch(plain[head:], add_special_tokens=False)
+                )
+        tokens = list(encoded[0].ids)
+        for token, following in zip(parts[1::2], encoded[1:]):
             tokens.append(self.added[token])
             tokens.extend(following.ids)
         return tokens
@@ -339,7 +385,7 @@ class PromptTokenizer:
             # fewer tokens than markers are left, the last marker finds none,
             # and the prompt encodes whole.
             index = len(tokens) - 1
-            tokens.extend(self.tokens(prefix[reused_chars:]))
+            tokens.extend(self.tokens(prefix[reused_chars:], mid=reused_chars > 0))
             end = reused_chars
             while end < boundary:
                 end = prefix.find(self.marker, end) + len(self.marker)
@@ -361,7 +407,7 @@ class PromptTokenizer:
                     if key is not None and prefix.startswith(key):
                         self.entries.pop((salt, key))
                     self.entries.put((salt, prefix), entry, size)
-        return tokens + self.tokens(text[boundary:])
+        return tokens + self.tokens(text[boundary:], mid=True)
 
     def split(self, text):
         """`text` cut just past its last marker where the tokenizer splits it
